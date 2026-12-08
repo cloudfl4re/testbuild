@@ -59,12 +59,15 @@ jobs:
         arch: [x64, x86, arm64]
     steps:
       - uses: actions/checkout@v4
-      - name: Cache mpv Windows cross downloads
+      - name: Cache mpv Windows cross downloads and ccache
         uses: actions/cache@v4
         with:
-          path: .runtime-work/downloads
-          key: mpv-windows-cross-downloads-${{ matrix.arch }}-${{ needs.resolve.outputs.mpv_ref }}
+          path: |
+            .runtime-work/downloads
+            .runtime-work/ccache
+          key: mpv-windows-cross-v2-${{ matrix.arch }}-${{ needs.resolve.outputs.mpv_ref }}
           restore-keys: |
+            mpv-windows-cross-v2-${{ matrix.arch }}-
             mpv-windows-cross-downloads-${{ matrix.arch }}-
             mpv-windows-cross-downloads-
       - name: Build mpv Windows runtime
@@ -72,6 +75,8 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
           MPV_REPO_URL: ${{ needs.resolve.outputs.mpv_repo_url }}
           MPV_REF: ${{ needs.resolve.outputs.mpv_ref }}
+          CCACHE_DIR: ${{ github.workspace }}/.runtime-work/ccache
+          CCACHE_MAXSIZE: 2G
         run: bash scripts/ci/build-mpv-windows-cross.sh
       - uses: actions/upload-artifact@v4
         with:

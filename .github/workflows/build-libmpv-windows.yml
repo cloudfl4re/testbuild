@@ -1,0 +1,100 @@
+name: Build Windows libmpv
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Moving GitHub Release tag to update
+        default: libmpv-win-latest
+        required: true
+        type: string
+      mpv_repo_url:
+        description: Git URL of the mpv repository to build
+        default: https://github.com/cloudfl4re/mpv.git
+        required: true
+        type: string
+      mpv_ref:
+        description: mpv commit hash, release tag, or latest-commit
+        default: latest-commit
+        required: true
+        type: string
+      overwrite:
+        description: Upload assets with --clobber
+        default: true
+        required: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: libmpv-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      mpv_repo_url: ${{ steps.resolve.outputs.mpv_repo_url }}
+      mpv_ref: ${{ steps.resolve.outputs.mpv_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        name: Resolve mpv ref
+        env:
+          MPV_REPO_URL: ${{ github.event.inputs.mpv_repo_url || 'https://github.com/cloudfl4re/mpv.git' }}
+          MPV_REF_INPUT: ${{ github.event.inputs.mpv_ref || 'latest-commit' }}
+          RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag || 'libmpv-win-latest' }}
+        run: |
+          bash scripts/ci/resolve-mpv-version.sh
+          echo "release_tag=$RELEASE_TAG_INPUT" >> "$GITHUB_OUTPUT"
+
+  libmpv-windows:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache mpv Windows cross downloads
+        uses: actions/cache@v4
+        with:
+          path: .runtime-work/downloads
+          key: mpv-windows-cross-downloads-${{ matrix.arch }}-${{ needs.resolve.outputs.mpv_ref }}
+          restore-keys: |
+            mpv-windows-cross-downloads-${{ matrix.arch }}-
+            mpv-windows-cross-downloads-
+      - name: Build mpv Windows runtime
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          MPV_REPO_URL: ${{ needs.resolve.outputs.mpv_repo_url }}
+          MPV_REF: ${{ needs.resolve.outputs.mpv_ref }}
+        run: bash scripts/ci/build-mpv-windows-cross.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-windows-${{ matrix.arch }}
+          path: dist/*.zip
+
+  publish:
+    needs:
+      - resolve
+      - libmpv-windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          MPV_REPO_URL: ${{ needs.resolve.outputs.mpv_repo_url }}
+          MPV_REF: ${{ needs.resolve.outputs.mpv_ref }}
+          ASSET_DIR: release-assets
+          OVERWRITE: ${{ inputs.overwrite }}
+        run: bash scripts/ci/publish-release.sh

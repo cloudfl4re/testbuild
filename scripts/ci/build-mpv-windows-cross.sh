@@ -1198,7 +1198,7 @@ assert_static_mpv_dll_deps() {
   local exports
   exports="$("$objdump" -p "$dll")"
   for sym in mpv_set_audio_output_callback mpv_set_audio_output_callback_ex mpv_set_audio_output_callback_delay; do
-    printf '%s\n' "$exports" | grep -Fq "$sym" || die "libmpv DLL missing required export: $sym"
+    [[ "$exports" == *"$sym"* ]] || die "libmpv DLL missing required export: $sym"
   done
 }
 

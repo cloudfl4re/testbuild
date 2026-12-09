@@ -1524,8 +1524,10 @@ assert_static_mpv_deps() {
       )"
       [[ -z "$forbidden" ]] || die "libmpv still has dynamic third-party deps: $forbidden"
       need_cmd nm
-      nm -gU "$lib" | grep -q 'mpv_set_audio_output_callback_ex' || die "libmpv missing mpv_set_audio_output_callback_ex symbol"
-      nm -gU "$lib" | grep -q 'mpv_set_audio_output_callback_delay' || die "libmpv missing mpv_set_audio_output_callback_delay symbol"
+      local exported_syms
+      exported_syms="$(nm -gU "$lib")"
+      grep -q 'mpv_set_audio_output_callback_ex' <<<"$exported_syms" || die "libmpv missing mpv_set_audio_output_callback_ex symbol"
+      grep -q 'mpv_set_audio_output_callback_delay' <<<"$exported_syms" || die "libmpv missing mpv_set_audio_output_callback_delay symbol"
       ;;
   esac
 }

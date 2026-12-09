@@ -1,0 +1,106 @@
+name: Build macOS libmpv
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Moving GitHub Release tag to update
+        default: libmpv-macos-latest
+        required: true
+        type: string
+      mpv_repo_url:
+        description: Git URL of the mpv repository to build
+        default: https://github.com/cloudfl4re/mpv.git
+        required: true
+        type: string
+      mpv_ref:
+        description: mpv commit hash, release tag, or latest-commit
+        default: latest-commit
+        required: true
+        type: string
+      overwrite:
+        description: Upload assets with --clobber
+        default: true
+        required: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: libmpv-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      mpv_repo_url: ${{ steps.resolve.outputs.mpv_repo_url }}
+      mpv_ref: ${{ steps.resolve.outputs.mpv_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        name: Resolve mpv ref
+        env:
+          MPV_REPO_URL: ${{ github.event.inputs.mpv_repo_url || 'https://github.com/cloudfl4re/mpv.git' }}
+          MPV_REF_INPUT: ${{ github.event.inputs.mpv_ref || 'latest-commit' }}
+          RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag || 'libmpv-macos-latest' }}
+        run: |
+          bash scripts/ci/resolve-mpv-version.sh
+          echo "release_tag=$RELEASE_TAG_INPUT" >> "$GITHUB_OUTPUT"
+
+  libmpv-macos:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache mpv macOS downloads
+        uses: actions/cache@v4
+        with:
+          path: .runtime-work/downloads
+          key: mpv-macos-downloads-${{ matrix.arch }}-${{ needs.resolve.outputs.mpv_ref }}
+          restore-keys: |
+            mpv-macos-downloads-${{ matrix.arch }}-
+            mpv-macos-downloads-
+      - name: Build mpv macOS runtime
+        env:
+          TARGET_OS: macos
+          TARGET_ARCH: ${{ matrix.arch }}
+          MPV_REPO_URL: ${{ needs.resolve.outputs.mpv_repo_url }}
+          MPV_REF: ${{ needs.resolve.outputs.mpv_ref }}
+        run: bash scripts/ci/build-mpv-desktop.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-macos-${{ matrix.arch }}
+          path: dist/*.zip
+
+  publish:
+    needs:
+      - resolve
+      - libmpv-macos
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_OS: macos
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          MPV_REPO_URL: ${{ needs.resolve.outputs.mpv_repo_url }}
+          MPV_REF: ${{ needs.resolve.outputs.mpv_ref }}
+          ASSET_DIR: release-assets
+          OVERWRITE: ${{ inputs.overwrite }}
+        run: bash scripts/ci/publish-release.sh

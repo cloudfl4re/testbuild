@@ -144,6 +144,9 @@ require_mpv_runtime() {
     windows)
       require_any_file "$root" "libmpv dll" "libmpv*.dll" "mpv-*.dll"
       ;;
+    macos)
+      require_any_file "$root" "libmpv dylib" "libmpv*.dylib"
+      ;;
     *)
       die "unsupported mpv platform: $platform"
       ;;
